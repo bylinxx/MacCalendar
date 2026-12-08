@@ -32,6 +32,7 @@
 		0C3111A4300F94A2004301F5 /* MacCalendar/Core/SettingsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE2D2282E89390000C92A10 /* MacCalendar/Core/SettingsManager.swift */; };
 		0C3111A53010E34700830EB4 /* MacCalendar/Utils/CalendarGridHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE2D2293010E34700830EB4 /* MacCalendar/Utils/CalendarGridHelper.swift */; };
 		0C3111A73010E34700830EB4 /* MacCalendar/Core/SharedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE2D22F2E89390000C92A10 /* MacCalendar/Core/SharedSettings.swift */; };
+		30F49DC6D7C28D67CFD95D0A /* 2027.json in Resources */ = {isa = PBXBuildFile; fileRef = F932C4917C2537E24A26541A /* 2027.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -85,6 +86,7 @@
 		0CE2D2282E89390000C92A10 /* MacCalendar/Core/SettingsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCalendar/Core/SettingsManager.swift; sourceTree = "<group>"; };
 		0CE2D2293010E34700830EB4 /* MacCalendar/Utils/CalendarGridHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCalendar/Utils/CalendarGridHelper.swift; sourceTree = "<group>"; };
 		0CE2D22F2E89390000C92A10 /* MacCalendar/Core/SharedSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCalendar/Core/SharedSettings.swift; sourceTree = "<group>"; };
+		F932C4917C2537E24A26541A /* 2027.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = 2027.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -205,6 +207,7 @@
 				0CE2D2092E89390000C92A10 /* 2024.json */,
 				0CE2D20A2E89390000C92A10 /* 2025.json */,
 				0CE2D20B2E89390000C92A10 /* 2026.json */,
+				F932C4917C2537E24A26541A /* 2027.json */,
 			);
 			path = MacCalendar/Data;
 			sourceTree = "<group>";
@@ -313,6 +316,7 @@
 				0C31119A300F94A2004301F5 /* 2024.json in Resources */,
 				0C31119B300F94A2004301F5 /* 2025.json in Resources */,
 				0C31119C300F94A2004301F5 /* 2026.json in Resources */,
+				30F49DC6D7C28D67CFD95D0A /* 2027.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
