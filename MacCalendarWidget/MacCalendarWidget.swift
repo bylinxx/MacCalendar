@@ -42,12 +42,12 @@ struct MacCalendarWidgetProvider: AppIntentTimelineProvider {
         var entries: [MacCalendarWidgetEntry] = []
 
         let currentDate = Date()
-        let calendar = Calendar.current
+        let calendar = Calendar.Based
         
-        let viewingWindowMinutes: TimeInterval = 10
+        let viewingWindowSeconds: TimeInterval = 10
         let lastActionTime = shared.widgetLastUserActionTime
-        let isWindowActive = lastActionTime > 0 && (currentDate.timeIntervalSince1970 - lastActionTime) < viewingWindowMinutes
-        let viewingWindowEndDate = Date(timeIntervalSince1970: lastActionTime + viewingWindowMinutes)
+        let isWindowActive = lastActionTime > 0 && (currentDate.timeIntervalSince1970 - lastActionTime) < viewingWindowSeconds
+        let viewingWindowEndDate = Date(timeIntervalSince1970: lastActionTime + viewingWindowSeconds)
         
         let currentOffset = shared.widgetMonthOffset
         
@@ -74,10 +74,12 @@ struct MacCalendarWidgetProvider: AppIntentTimelineProvider {
             
             return Timeline(entries: entries, policy: .after(viewingWindowEndDate))
         } else {
-            var updated = shared
-            updated.widgetLastUserActionTime = 0
-            updated.widgetMonthOffset = 0
-            SettingsManager.writeToSharedFile(updated)
+            if shared.widgetLastUserActionTime != 0 || shared.widgetMonthOffset != 0 {
+                var updated = shared
+                updated.widgetLastUserActionTime = 0
+                updated.widgetMonthOffset = 0
+                SettingsManager.writeToSharedFile(updated)
+            }
             
             // 月历内容只在跨天/跨月时变化，逐小时 entry 完全相同，故只保留当前时刻与下一个变化点
             let startOfToday = calendar.startOfDay(for: currentDate)
@@ -104,7 +106,7 @@ struct MacCalendarWidgetProvider: AppIntentTimelineProvider {
         if offset == 0 {
             return referenceDate
         }
-        return Calendar.current.date(byAdding: .month, value: offset, to: referenceDate) ?? referenceDate
+        return Calendar.Based.date(byAdding: .month, value: offset, to: referenceDate) ?? referenceDate
     }
     
     private func makeEntry(for entryDate: Date, context: Context, configuration: ConfigurationAppIntent, shared: SharedSettings) -> MacCalendarWidgetEntry {
@@ -180,6 +182,7 @@ struct MacCalendarSmallWidgetView: View {
             Spacer()
             
             if let today = today {
+                let lunar = LunarDateHelper.getLunarInfo(for: today.date)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(String(format: "%d年%d月(第%d周)", calendarData.year, calendarData.month, WidgetDataHelper.getWeekNumber(for: today.date, firstDayInWeek: firstDayInWeek)))
                         .font(.system(size: 13))
@@ -188,7 +191,7 @@ struct MacCalendarSmallWidgetView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     
-                    Text("\(LunarDateHelper.getGanzhiYear(for: today.date))(\(LunarDateHelper.getZodiac(for: today.date)))\(LunarDateHelper.getLunarMonth(for: today.date))\(LunarDateHelper.getLunarDay(for: today.date))")
+                    Text("\(lunar.ganzhiYear)(\(lunar.zodiac))\(lunar.lunarMonthText)\(lunar.lunarDayText)")
                         .font(.system(size: 13))
                         .foregroundColor(.primary.opacity(0.6))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -205,6 +208,7 @@ struct MacCalendarSmallWidgetView: View {
     
     private func weekdayChar(weekday: Int) -> String {
         let weekdays = ["日", "一", "二", "三", "四", "五", "六"]
+        guard (1...7).contains(weekday) else { return "" }
         return weekdays[weekday - 1]
     }
 }
@@ -252,12 +256,13 @@ struct MacCalendarMediumWidgetView: View {
             Spacer()
             
             if let today = calendarData.days.first(where: { $0.isToday }) {
+                let lunar = LunarDateHelper.getLunarInfo(for: today.date)
                 HStack(spacing: 5) {
                     Capsule()
                         .fill(Color.red)
                         .frame(width: 3, height: 12)
                     
-                    Text(verbatim: String(format: "%d年%d月%d日（第%d周）%@（%@）%@%@", calendarData.year, calendarData.month, today.dayOfMonth, WidgetDataHelper.getWeekNumber(for: today.date, firstDayInWeek: firstDayInWeek), LunarDateHelper.getGanzhiYear(for: today.date), LunarDateHelper.getZodiac(for: today.date), LunarDateHelper.getLunarMonth(for: today.date), LunarDateHelper.getLunarDay(for: today.date)))
+                    Text(verbatim: String(format: "%d年%d月%d日（第%d周）%@（%@）%@%@", calendarData.year, calendarData.month, today.dayOfMonth, WidgetDataHelper.getWeekNumber(for: today.date, firstDayInWeek: firstDayInWeek), lunar.ganzhiYear, lunar.zodiac, lunar.lunarMonthText, lunar.lunarDayText))
                         .font(.system(size: 12))
                         .foregroundColor(.primary.opacity(0.6))
                         .lineLimit(1)
@@ -349,12 +354,14 @@ struct MacCalendarLargeWidgetView: View {
             
             Spacer()
             
+            let entryComponents = Calendar.Based.dateComponents([.year, .month, .day], from: entryDate)
+            let entryLunar = LunarDateHelper.getLunarInfo(for: entryDate)
             HStack(spacing: 5) {
                 Capsule()
                     .fill(Color.red)
                     .frame(width: 3, height: 12)
                 
-                Text(verbatim: String(format: "%d年%d月%d日（第%d周）%@（%@）%@%@", Calendar.current.component(.year, from: entryDate), Calendar.current.component(.month, from: entryDate), Calendar.current.component(.day, from: entryDate), WidgetDataHelper.getWeekNumber(for: entryDate, firstDayInWeek: firstDayInWeek), LunarDateHelper.getGanzhiYear(for: entryDate), LunarDateHelper.getZodiac(for: entryDate), LunarDateHelper.getLunarMonth(for: entryDate), LunarDateHelper.getLunarDay(for: entryDate)))
+                Text(verbatim: String(format: "%d年%d月%d日（第%d周）%@（%@）%@%@", entryComponents.year ?? 0, entryComponents.month ?? 0, entryComponents.day ?? 0, WidgetDataHelper.getWeekNumber(for: entryDate, firstDayInWeek: firstDayInWeek), entryLunar.ganzhiYear, entryLunar.zodiac, entryLunar.lunarMonthText, entryLunar.lunarDayText))
                     .font(.system(size: 12))
                     .foregroundColor(.primary.opacity(0.6))
                     .lineLimit(1)

@@ -24,5 +24,7 @@
 	<string>Copyright © 2025 ruihelin. All rights reserved.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>需要访问日历以显示和管理日程事件</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>需要完全访问日历以显示、编辑和管理日程事件</string>
 </dict>
 </plist>
