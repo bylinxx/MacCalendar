@@ -15,77 +15,110 @@ class CalendarManager: ObservableObject {
     @Published var calendarInfos: [CalendarInfo] = []
     @Published var selectedMonth: Date = Date()
     @Published var selectedDay: Date = Date()
-    @Published var selectedDayLunar:String = ""
+    @Published var selectedDayLunar: String = ""
     @Published var selectedDayEvents: [CalendarEvent] = []
     @Published var authorizationStatus: EKAuthorizationStatus = .notDetermined
-    @Published var weekdays:[String] = []
+    @Published var weekdays: [String] = []
     
-    private let calendar = Calendar.Based
+    private var calendar: Calendar { Calendar.Based }
     private let eventStore = EKEventStore()
     private var cancellables = Set<AnyCancellable>()
+    private var loadTask: Task<Void, Never>?
     
+    private static let maxCacheEntries = 24
     private var calendarDataCache: [String: (day: Date, days: [CalendarDay])] = [:]
     private var eventsCache: [String: (day: Date, events: [CalendarEvent])] = [:]
     
+    private struct CalendarSettingsSnapshot: Equatable {
+        let firstDayInWeek: FirstDayInWeek
+        let showWeekNumber: Bool
+        let showDaysIndicator: Bool
+    }
+    private var lastSettingsSnapshot: CalendarSettingsSnapshot?
+    
     init() {
-        Task {
-            await loadCalendarDays(date: selectedMonth)
-            
-            // 初始化网格结构基线，防止从未触发 UserDefaults 变化时首次切换周数显示不重建网格
-            updateWeekdays()
-            
-            getSelectedDayEvents(date: Date())
-            
+        updateSettingsDrivenState(initial: true)
+        
+        loadTask = Task {
             await loadCalendarInfo()
+            await loadCalendarDays(date: selectedMonth)
+            getSelectedDayEvents(date: Date())
         }
+        
         // 订阅日历数据库变化的通知
         subscribeToCalendarChanges()
-        
-        $calendarInfos
-            .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.setFilterCalendarIds()
-            }
-            .store(in: &cancellables)
         
         NotificationCenter.default
             .publisher(for: UserDefaults.didChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.updateWeekdays()
+                self?.updateSettingsDrivenState(initial: false)
+            }
+            .store(in: &cancellables)
+        
+        NotificationCenter.default
+            .publisher(for: .NSSystemTimeZoneDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshEvents()
+            }
+            .store(in: &cancellables)
+        
+        NotificationCenter.default
+            .publisher(for: .NSCalendarDayChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshEvents()
             }
             .store(in: &cancellables)
     }
     
-    private var lastGridStructure: (firstDayInWeek: FirstDayInWeek, showWeekNumber: Bool)?
-    
-    private func updateWeekdays() {
-        let firstDayInWeek = SettingsManager.firstDayInWeek
-        let showWeekNumber = SettingsManager.showWeekNumber
+    private func updateSettingsDrivenState(initial: Bool) {
+        let snapshot = CalendarSettingsSnapshot(
+            firstDayInWeek: SettingsManager.firstDayInWeek,
+            showWeekNumber: SettingsManager.showWeekNumber,
+            showDaysIndicator: SettingsManager.showDaysIndicator
+        )
         
-        if firstDayInWeek == .monday {
-            weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-        }
-        else {
-            weekdays = ["周日","周一", "周二", "周三", "周四", "周五", "周六"]
+        guard initial || snapshot != lastSettingsSnapshot else { return }
+        
+        let previous = lastSettingsSnapshot
+        lastSettingsSnapshot = snapshot
+        
+        let newWeekdays = CalendarGridHelper.weekdays(firstDayInWeek: snapshot.firstDayInWeek)
+        if weekdays != newWeekdays {
+            weekdays = newWeekdays
         }
         
-        let structure = (firstDayInWeek, showWeekNumber)
-        let structureChanged = lastGridStructure.map { $0 != structure } ?? false
-        lastGridStructure = structure
+        guard !initial, let previous = previous else { return }
+        
+        let structureChanged = previous.firstDayInWeek != snapshot.firstDayInWeek
+            || previous.showWeekNumber != snapshot.showWeekNumber
         
         if structureChanged {
-            Task{
-                await goToCurrentMonth()
+            scheduleLoad(for: selectedMonth, updateSelectedDay: true)
+        } else if previous.showDaysIndicator != snapshot.showDaysIndicator {
+            getSelectedDayEvents(date: selectedDay)
+        }
+    }
+    
+    private func scheduleLoad(for targetMonth: Date, updateSelectedDay: Bool = false, targetSelectedDay: Date? = nil) {
+        loadTask?.cancel()
+        loadTask = Task {
+            await loadCalendarDays(date: targetMonth)
+            guard !Task.isCancelled else { return }
+            if let targetSelectedDay {
+                getSelectedDayEvents(date: targetSelectedDay)
+            } else if updateSelectedDay {
+                getSelectedDayEvents(date: selectedDay)
             }
         }
-        getSelectedDayEvents(date: selectedDay)
     }
+    
     func resetToToday() {
-        Task {
-            await goToCurrentMonth()
-            getSelectedDayEvents(date: Date())
-        }
+        let today = Date()
+        selectedMonth = today
+        scheduleLoad(for: today, targetSelectedDay: today)
     }
     
     func goToCurrentMonth() async {
@@ -99,48 +132,36 @@ class CalendarManager: ObservableObject {
         components.month = month
         components.day = 1
         
-        if let targetDate = Calendar.current.date(from: components) {
-            
+        if let targetDate = calendar.date(from: components) {
             selectedMonth = targetDate
-            Task {
-                await loadCalendarDays(date: targetDate)
-            }
+            scheduleLoad(for: targetDate)
         }
     }
     
     func goToNextMonth() {
         if let nextMonth = calendar.date(byAdding: .month, value: 1, to: selectedMonth) {
             selectedMonth = nextMonth
-            Task { await loadCalendarDays(date: selectedMonth) }
+            scheduleLoad(for: nextMonth)
         }
     }
     
     func goToPreviousMonth() {
         if let prevMonth = calendar.date(byAdding: .month, value: -1, to: selectedMonth) {
             selectedMonth = prevMonth
-            Task { await loadCalendarDays(date: selectedMonth) }
+            scheduleLoad(for: prevMonth)
         }
     }
     
     func getSelectedDayEvents(date: Date) {
         selectedDay = date
-        let _calendarDays = calendarDays.filter { $0.is_weekNumber == false }
-        if let day = _calendarDays.first(where: { day in
-            guard let dayDate = day.date else { return false }
-            return Calendar.Based.isDate(dayDate, inSameDayAs: date)
-        }) {
-            selectedDayLunar = day.full_lunar ?? ""
-        } else {
-            selectedDayLunar = ""
+        let cal = calendar
+        let matchedDay = calendarDays.first { day in
+            guard !day.is_weekNumber, let dayDate = day.date else { return false }
+            return cal.isDate(dayDate, inSameDayAs: date)
         }
         
-        var events: [CalendarEvent] = []
-        if let day = _calendarDays.first(where: { day in
-            guard let dayDate = day.date else { return false }
-            return Calendar.Based.isDate(dayDate, inSameDayAs: date)
-        }) {
-            events = day.events
-        }
+        selectedDayLunar = matchedDay?.full_lunar ?? ""
+        let events = matchedDay?.events ?? []
         
         if SettingsManager.showDaysIndicator {
             let dayIndicatorEvent = createDaysIndicatorEvent(date: date)
@@ -153,7 +174,7 @@ class CalendarManager: ObservableObject {
     private func createDaysIndicatorEvent(date: Date) -> CalendarEvent {
         let greenColor = Color(red: 0.2, green: 0.7, blue: 0.3)
         return CalendarEvent(
-            id: "\(CalendarEvent.daysIndicatorIDPrefix)\(date.timeIntervalSince1970)",
+            id: "\(CalendarEvent.daysIndicatorIDPrefix)\(Int64(calendar.startOfDay(for: date).timeIntervalSince1970))",
             calendar_title: nil,
             allowsModify: false,
             title: DateHelper.daysFromToday(to: date),
@@ -169,38 +190,42 @@ class CalendarManager: ObservableObject {
         )
     }
     
+    func setCalendarSelected(id: String, isSelected: Bool) {
+        guard let index = calendarInfos.firstIndex(where: { $0.id == id }) else { return }
+        guard calendarInfos[index].isSelected != isSelected else { return }
+        calendarInfos[index].isSelected = isSelected
+        persistFilterCalendarIds()
+        refreshEvents()
+    }
+    
     func refreshEvents() {
         // 清除缓存，确保获取最新数据
         calendarDataCache.removeAll()
         eventsCache.removeAll()
-        
-        Task {
-            await loadCalendarDays(date: selectedMonth)
-            getSelectedDayEvents(date: selectedDay)
-        }
+        scheduleLoad(for: selectedMonth, updateSelectedDay: true)
     }
     
     func loadCalendarDays(date: Date) async {
         syncAuthorizationStatus()
         
-        // 获取月份的开始日期作为缓存键
-        guard let monthStart = calendar.dateInterval(of: .month, for: date)?.start else {
+        let cal = calendar
+        guard let monthStart = cal.dateInterval(of: .month, for: date)?.start else {
             return
         }
         
+        let todayStart = cal.startOfDay(for: Date())
         let firstDayInWeek = SettingsManager.firstDayInWeek == .monday ? 2 : 1
         let showWeekNumber = SettingsManager.showWeekNumber
-        let cacheKey = "\(monthStart.timeIntervalSince1970)|\(firstDayInWeek)|\(showWeekNumber)"
+        let cacheKey = "\(Int64(monthStart.timeIntervalSince1970))|\(firstDayInWeek)|\(showWeekNumber)"
         
-        if let cached = calendarDataCache[cacheKey], cached.day == calendar.startOfDay(for: Date()) {
+        if let cached = calendarDataCache[cacheKey], cached.day == todayStart {
             self.calendarDays = cached.days
             return
         }
         
         guard authorizationStatus == .fullAccess else {
-            let days = await generateCalendarGrid(for: date, events: [:])
-            // 缓存无事件的日历数据
-            calendarDataCache[cacheKey] = (calendar.startOfDay(for: Date()), days)
+            let days = generateCalendarGrid(for: date, events: [:])
+            storeCalendarCache(key: cacheKey, day: todayStart, days: days)
             self.calendarDays = days
             return
         }
@@ -211,45 +236,51 @@ class CalendarManager: ObservableObject {
             return
         }
         
-        let events = await getEventsByDate(from: firstDate, to: lastDate)
+        // lastDate 是网格最后一天的 00:00:00，必须延展到次日 00:00:00 才不会漏掉末日的非全天日程
+        let queryEndDate = cal.date(byAdding: .day, value: 1, to: lastDate) ?? lastDate.addingTimeInterval(86400)
+        let events = getEventsByDate(from: firstDate, to: queryEndDate, todayStart: todayStart)
+        guard !Task.isCancelled else { return }
         
         let groupedEvents = groupEventsByDay(events: events)
+        let days = generateCalendarGrid(for: date, events: groupedEvents)
         
-        let days = await generateCalendarGrid(for: date, events: groupedEvents)
-        // 缓存日历数据
-        calendarDataCache[cacheKey] = (calendar.startOfDay(for: Date()), days)
+        storeCalendarCache(key: cacheKey, day: todayStart, days: days)
         self.calendarDays = days
     }
     
     func loadCalendarInfo() async {
         syncAuthorizationStatus()
-        guard authorizationStatus == .fullAccess else { return }
+        guard authorizationStatus == .fullAccess else {
+            self.calendarInfos = []
+            return
+        }
         
         let allEKCalendars = eventStore.calendars(for: .event)
-        
         let savedIDs = getFilterCalendarIds()
         
-        // 切勿并入当前所有日历：否则用户的取消勾选会在重启/事件变更后被重置
+        // 仅在从未保存过筛选配置（savedIDs == nil）时默认全选；
+        // 若用户显式取消勾选全部日历（savedIDs == []），保留全不选状态。
         let effectiveIDs = savedIDs ?? Set(allEKCalendars.map { $0.calendarIdentifier })
         
-        let calendarInfos = allEKCalendars.map { calendar in
+        let updatedInfos = allEKCalendars.map { calendar in
             CalendarInfo(
                 id: calendar.calendarIdentifier,
                 title: calendar.title,
                 color: Color(calendar.cgColor),
                 isSelected: effectiveIDs.contains(calendar.calendarIdentifier)
             )
-        }
+        }.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
         
-        self.calendarInfos = calendarInfos.sorted { $0.title < $1.title }
+        self.calendarInfos = updatedInfos
     }
     
     func updateEvent(event: CalendarEvent) async throws {
+        syncAuthorizationStatus()
         guard authorizationStatus == .fullAccess else {
             throw CalendarError.noPermission
         }
         
-        guard let ekEvent = eventStore.event(withIdentifier: event.id) else {
+        guard let ekEvent = resolveEKEvent(for: event) else {
             throw CalendarError.eventNotFound
         }
         
@@ -273,12 +304,13 @@ class CalendarManager: ObservableObject {
         }
     }
     
-    func deleteEvent(withId eventId: String) async throws {
+    func deleteEvent(_ event: CalendarEvent) async throws {
+        syncAuthorizationStatus()
         guard authorizationStatus == .fullAccess else {
             throw CalendarError.noPermission
         }
         
-        guard let ekEvent = eventStore.event(withIdentifier: eventId) else {
+        guard let ekEvent = resolveEKEvent(for: event) else {
             throw CalendarError.eventNotFound
         }
         
@@ -296,14 +328,30 @@ class CalendarManager: ObservableObject {
     
     // MARK: 私有辅助类
     
+    /// 精准定位 EventKit 事件实例（针对重复日程，按原实例开始时间匹配具体 occurrence，避免误改/误删主实例）
+    private func resolveEKEvent(for event: CalendarEvent) -> EKEvent? {
+        let searchStart = event.occurrenceStartDate.addingTimeInterval(-60)
+        let searchEnd = event.occurrenceStartDate.addingTimeInterval(60)
+        let predicate = eventStore.predicateForEvents(withStart: searchStart, end: searchEnd, calendars: nil)
+        let matches = eventStore.events(matching: predicate)
+        if let exact = matches.first(where: {
+            $0.eventIdentifier == event.eventIdentifier
+                && abs($0.startDate.timeIntervalSince(event.occurrenceStartDate)) < 1.0
+        }) {
+            return exact
+        }
+        return eventStore.event(withIdentifier: event.eventIdentifier)
+    }
+    
     private func subscribeToCalendarChanges() {
         NotificationCenter.default
             .publisher(for: .EKEventStoreChanged, object: eventStore)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] notification in
+            .debounce(for: .milliseconds(200), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
                 Task {
-                    await self?.loadCalendarInfo()
-                    self?.refreshEvents()
+                    await self.loadCalendarInfo()
+                    self.refreshEvents()
                 }
             }
             .store(in: &cancellables)
@@ -325,6 +373,7 @@ class CalendarManager: ObservableObject {
             authorizationStatus = .denied
         }
     }
+    
     func getDisplayName(participant: EKParticipant) -> String {
         let rawName = participant.name ?? ""
         if rawName.contains("@") {
@@ -335,32 +384,43 @@ class CalendarManager: ObservableObject {
         }
         return rawName
     }
-    private func getEventsByDate(from startDate: Date, to endDate: Date) async -> [CalendarEvent] {
-        let cacheKey = "\(startDate.timeIntervalSince1970)-\(endDate.timeIntervalSince1970)"
-        if let cached = eventsCache[cacheKey], cached.day == calendar.startOfDay(for: Date()) {
+    
+    private func getEventsByDate(from startDate: Date, to endDate: Date, todayStart: Date) -> [CalendarEvent] {
+        let cacheKey = "\(Int64(startDate.timeIntervalSince1970))-\(Int64(endDate.timeIntervalSince1970))"
+        if let cached = eventsCache[cacheKey], cached.day == todayStart {
             return cached.events
         }
         
-        var calendarsToFetch: [EKCalendar]? = nil
-        
+        let calendarsToFetch: [EKCalendar]?
         if let ids = getFilterCalendarIds() {
+            if ids.isEmpty {
+                return []
+            }
             let allCalendars = eventStore.calendars(for: .event)
-            calendarsToFetch = allCalendars.filter { ids.contains($0.calendarIdentifier) }
-        }
-        if calendarsToFetch == nil || calendarsToFetch?.isEmpty == true {
-            return []
+            let filtered = allCalendars.filter { ids.contains($0.calendarIdentifier) }
+            if filtered.isEmpty {
+                return []
+            }
+            calendarsToFetch = filtered
+        } else {
+            // 从未配置筛选时默认查询所有日历
+            calendarsToFetch = nil
         }
         
         let predicate = eventStore.predicateForEvents(withStart: startDate, end: endDate, calendars: calendarsToFetch)
         let ekEvents = eventStore.events(matching: predicate)
         
         let events = ekEvents.map { ekEvent in
-            CalendarEvent(
-                id: ekEvent.eventIdentifier,
+            let eventId = ekEvent.eventIdentifier ?? UUID().uuidString
+            let occurrenceId = "\(eventId)@\(Int64(ekEvent.startDate.timeIntervalSince1970))"
+            return CalendarEvent(
+                id: occurrenceId,
+                eventIdentifier: eventId,
+                occurrenceStartDate: ekEvent.startDate,
                 calendar_title: ekEvent.calendar.title,
                 allowsModify: ekEvent.calendar.allowsContentModifications,
-                title: ekEvent.title,
-                location:ekEvent.location,
+                title: ekEvent.title ?? "",
+                location: ekEvent.location,
                 isAllDay: ekEvent.isAllDay,
                 startDate: ekEvent.startDate,
                 endDate: ekEvent.endDate,
@@ -382,38 +442,58 @@ class CalendarManager: ObservableObject {
             )
         }
         
-        // 缓存事件数据
-        eventsCache[cacheKey] = (calendar.startOfDay(for: Date()), events)
+        storeEventsCache(key: cacheKey, day: todayStart, events: events)
         return events
     }
     
-    private func setFilterCalendarIds() {
+    private func persistFilterCalendarIds() {
         let selectedIDs = calendarInfos.filter { $0.isSelected }.map { $0.id }
-        
         if let data = try? JSONEncoder().encode(selectedIDs) {
             SettingsManager.filterCalendar = data
         }
-        
-        refreshEvents()
     }
     
+    /// 返回 nil 表示用户从未保存过筛选配置（默认全选）；返回空集合表示用户显式取消勾选全部日历。
     private func getFilterCalendarIds() -> Set<String>? {
-        if let decodedIDs = try? JSONDecoder().decode([String].self, from: SettingsManager.filterCalendar), !decodedIDs.isEmpty {
+        let rawData = SettingsManager.filterCalendar
+        guard !rawData.isEmpty else { return nil }
+        if let decodedIDs = try? JSONDecoder().decode([String].self, from: rawData) {
             return Set(decodedIDs)
         }
         return nil
     }
     
+    private func storeCalendarCache(key: String, day: Date, days: [CalendarDay]) {
+        if calendarDataCache.count >= Self.maxCacheEntries {
+            calendarDataCache = calendarDataCache.filter { $0.value.day == day }
+            if calendarDataCache.count >= Self.maxCacheEntries {
+                calendarDataCache.removeAll()
+            }
+        }
+        calendarDataCache[key] = (day, days)
+    }
+    
+    private func storeEventsCache(key: String, day: Date, events: [CalendarEvent]) {
+        if eventsCache.count >= Self.maxCacheEntries {
+            eventsCache = eventsCache.filter { $0.value.day == day }
+            if eventsCache.count >= Self.maxCacheEntries {
+                eventsCache.removeAll()
+            }
+        }
+        eventsCache[key] = (day, events)
+    }
+    
     private func groupEventsByDay(events: [CalendarEvent]) -> [Date: [CalendarEvent]] {
+        let cal = calendar
         var groupedEvents = [Date: [CalendarEvent]]()
         
         for event in events {
-            let startDay = calendar.startOfDay(for: event.startDate)
+            let startDay = cal.startOfDay(for: event.startDate)
             // 零时长事件（start == end）也必须归入开始当天，否则会从网格上消失
             var currentDay = startDay
             while currentDay < event.endDate || currentDay == startDay {
                 groupedEvents[currentDay, default: []].append(event)
-                guard let nextDay = calendar.date(byAdding: .day, value: 1, to: currentDay) else {
+                guard let nextDay = cal.date(byAdding: .day, value: 1, to: currentDay) else {
                     break
                 }
                 currentDay = nextDay
@@ -422,16 +502,16 @@ class CalendarManager: ObservableObject {
         return groupedEvents
     }
     
-
-    private func generateCalendarGrid(for date: Date, events: [Date: [CalendarEvent]]) async -> [CalendarDay] {
+    private func generateCalendarGrid(for date: Date, events: [Date: [CalendarEvent]]) -> [CalendarDay] {
+        let cal = calendar
         let firstDayInWeek = SettingsManager.firstDayInWeek == .monday ? 2 : 1
-        
         let basicDays = CalendarGridHelper.generateBasicCalendarData(for: date, firstDayInWeek: firstDayInWeek, today: Date())
         
         var newDays: [CalendarDay] = []
+        newDays.reserveCapacity(basicDays.count)
         
         for day in basicDays {
-            let dayStart = Calendar.Based.startOfDay(for: day.date)
+            let dayStart = cal.startOfDay(for: day.date)
             let dayEvents = events[dayStart] ?? []
             
             newDays.append(CalendarDay(
@@ -447,25 +527,25 @@ class CalendarManager: ObservableObject {
             ))
         }
         
-        var _newDays: [CalendarDay] = []
-        if SettingsManager.showWeekNumber {
-            let day_groups = stride(from: 0, to: newDays.count, by: 7).map {
-                Array(newDays[$0..<min($0 + 7, newDays.count)])
-            }
-            
-            for group in day_groups {
-                let firstDayInWeek = SettingsManager.firstDayInWeek == .monday ? 2 : 1
-                let weekNum = CalendarGridHelper.calculateWeekOfYear(for: group.first?.date, firstDayInWeek: firstDayInWeek)
-                
-                let weekItem = CalendarDay(is_weekNumber: true, weekNumber: weekNum)
-                
-                _newDays.append(weekItem)
-                _newDays.append(contentsOf: group)
-            }
-        } else {
-            _newDays = newDays
+        guard SettingsManager.showWeekNumber else {
+            return newDays
         }
         
-        return _newDays
+        var withWeekNumbers: [CalendarDay] = []
+        withWeekNumbers.reserveCapacity(newDays.count + 6)
+        
+        for (rowIndex, startIdx) in stride(from: 0, to: newDays.count, by: 7).enumerated() {
+            let group = Array(newDays[startIdx..<min(startIdx + 7, newDays.count)])
+            let weekNum = CalendarGridHelper.calculateWeekOfYear(for: group.first?.date, firstDayInWeek: firstDayInWeek)
+            let weekItem = CalendarDay(
+                id: "week-\(rowIndex)-\(weekNum)",
+                is_weekNumber: true,
+                weekNumber: weekNum
+            )
+            withWeekNumbers.append(weekItem)
+            withWeekNumbers.append(contentsOf: group)
+        }
+        
+        return withWeekNumbers
     }
 }

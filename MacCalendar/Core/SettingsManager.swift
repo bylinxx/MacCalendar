@@ -7,6 +7,7 @@
 
 import Foundation
 import SwiftUI
+import AppKit
 
 enum DisplayMode: String, CaseIterable, Identifiable {
     case icon = "图标"
@@ -26,17 +27,9 @@ enum IconDisplayOption: String, CaseIterable, Identifiable, Codable {
     var id: Self { self }
 }
 
-enum FirstDayInWeek:String,CaseIterable,Identifiable{
+enum FirstDayInWeek: String, CaseIterable, Identifiable {
     case monday = "周一"
     case sunday = "周日"
-    
-    var id:Self{self}
-}
-
-enum UpdateCheckFrequency: String, CaseIterable, Identifiable {
-    case daily = "每天"
-    case weekly = "每周"
-    case off = "关闭"
     
     var id: Self { self }
 }
@@ -54,17 +47,6 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
             return NSAppearance(named: .aqua)
         case .dark:
             return NSAppearance(named: .darkAqua)
-        case .system:
-            return nil
-        }
-    }
-    
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .light:
-            return .light
-        case .dark:
-            return .dark
         case .system:
             return nil
         }
@@ -181,7 +163,9 @@ struct SettingsManager {
         }
     }
     
-    static func syncAllToSharedFile() {
+    /// 同步主应用设置到小组件共享文件；仅当配置有变化时写盘并返回 true（用于避免无谓的小组件刷新）
+    @discardableResult
+    static func syncAllToSharedFile() -> Bool {
         migrateSettingsIfNeeded()
         var settings = SharedSettings(
             launchAtLogin: sharedDefaults.bool(forKey: "launchAtLogin"),
@@ -193,9 +177,8 @@ struct SettingsManager {
             filterCalendarBase64: sharedDefaults.data(forKey: "filterCalendar")?.base64EncodedString() ?? "",
             firstDayInWeekRaw: sharedDefaults.string(forKey: "firstDayInWeek") ?? "周一",
             showWeekNumber: sharedDefaults.bool(forKey: "showWeekNumber"),
-            widgetMonthOffset: sharedDefaults.integer(forKey: "widgetMonthOffset"),
-            widgetLastUserActionTime: sharedDefaults.double(forKey: "widgetLastUserActionTime"),
-            updateCheckFrequencyRaw: sharedDefaults.string(forKey: "updateCheckFrequency") ?? "每周",
+            widgetMonthOffset: 0,
+            widgetLastUserActionTime: 0.0,
             showDaysIndicator: sharedDefaults.object(forKey: "showDaysIndicator") as? Bool ?? true,
             appearanceModeRaw: sharedDefaults.string(forKey: "appearanceMode") ?? "跟随系统",
             customIconOptionRaw: sharedDefaults.string(forKey: "customIconOption") ?? "默认图标"
@@ -204,9 +187,13 @@ struct SettingsManager {
         if let existing = loadSharedFromFile() {
             settings.widgetMonthOffset = existing.widgetMonthOffset
             settings.widgetLastUserActionTime = existing.widgetLastUserActionTime
+            if settings == existing {
+                return false
+            }
         }
         
         saveSharedToFile(settings)
+        return true
     }
     
     // MARK: - Main App @AppStorage properties
@@ -218,11 +205,8 @@ struct SettingsManager {
     @AppStorage("doubleLineTopFormat", store: sharedDefaults) static var doubleLineTopFormat: String = "HH:mm"
     @AppStorage("doubleLineBottomFormat", store: sharedDefaults) static var doubleLineBottomFormat: String = "MM-dd"
     @AppStorage("filterCalendar", store: sharedDefaults) static var filterCalendar: Data = Data()
-    @AppStorage("firstDayInWeek", store: sharedDefaults) static var firstDayInWeek:FirstDayInWeek = .monday
+    @AppStorage("firstDayInWeek", store: sharedDefaults) static var firstDayInWeek: FirstDayInWeek = .monday
     @AppStorage("showWeekNumber", store: sharedDefaults) static var showWeekNumber = false
-    @AppStorage("widgetMonthOffset", store: sharedDefaults) static var widgetMonthOffset = 0
-    @AppStorage("widgetLastUserActionTime", store: sharedDefaults) static var widgetLastUserActionTime = 0.0
-    @AppStorage("updateCheckFrequency", store: sharedDefaults) static var updateCheckFrequency: UpdateCheckFrequency = .weekly
     @AppStorage("showDaysIndicator", store: sharedDefaults) static var showDaysIndicator = true
     @AppStorage("appearanceMode", store: sharedDefaults) static var appearanceMode: AppearanceMode = .system
     @AppStorage("customFormatLocale", store: sharedDefaults) static var customFormatLocale: FormatLocale = .system

@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct SharedSettings: Codable {
+struct SharedSettings: Codable, Equatable {
     var launchAtLogin: Bool
     var displayModeRaw: String
     var customFormatString: String
@@ -19,7 +19,6 @@ struct SharedSettings: Codable {
     var showWeekNumber: Bool
     var widgetMonthOffset: Int
     var widgetLastUserActionTime: Double
-    var updateCheckFrequencyRaw: String
     var showDaysIndicator: Bool
     var appearanceModeRaw: String
     var customIconOptionRaw: String
@@ -36,7 +35,6 @@ struct SharedSettings: Codable {
         showWeekNumber: Bool = false,
         widgetMonthOffset: Int = 0,
         widgetLastUserActionTime: Double = 0.0,
-        updateCheckFrequencyRaw: String = "每周",
         showDaysIndicator: Bool = true,
         appearanceModeRaw: String = "跟随系统",
         customIconOptionRaw: String = "默认图标"
@@ -52,7 +50,6 @@ struct SharedSettings: Codable {
         self.showWeekNumber = showWeekNumber
         self.widgetMonthOffset = widgetMonthOffset
         self.widgetLastUserActionTime = widgetLastUserActionTime
-        self.updateCheckFrequencyRaw = updateCheckFrequencyRaw
         self.showDaysIndicator = showDaysIndicator
         self.appearanceModeRaw = appearanceModeRaw
         self.customIconOptionRaw = customIconOptionRaw
@@ -70,7 +67,6 @@ struct SharedSettings: Codable {
         case showWeekNumber
         case widgetMonthOffset
         case widgetLastUserActionTime
-        case updateCheckFrequencyRaw
         case showDaysIndicator
         case appearanceModeRaw
         case customIconOptionRaw
@@ -89,7 +85,6 @@ struct SharedSettings: Codable {
         showWeekNumber = try container.decodeIfPresent(Bool.self, forKey: .showWeekNumber) ?? false
         widgetMonthOffset = try container.decodeIfPresent(Int.self, forKey: .widgetMonthOffset) ?? 0
         widgetLastUserActionTime = try container.decodeIfPresent(Double.self, forKey: .widgetLastUserActionTime) ?? 0.0
-        updateCheckFrequencyRaw = try container.decodeIfPresent(String.self, forKey: .updateCheckFrequencyRaw) ?? "每周"
         showDaysIndicator = try container.decodeIfPresent(Bool.self, forKey: .showDaysIndicator) ?? true
         appearanceModeRaw = try container.decodeIfPresent(String.self, forKey: .appearanceModeRaw) ?? "跟随系统"
         customIconOptionRaw = try container.decodeIfPresent(String.self, forKey: .customIconOptionRaw) ?? "默认图标"
@@ -108,11 +103,6 @@ struct SharedSettings: Codable {
     var firstDayInWeek: FirstDayInWeek {
         get { FirstDayInWeek(rawValue: firstDayInWeekRaw) ?? .monday }
         set { firstDayInWeekRaw = newValue.rawValue }
-    }
-    
-    var updateCheckFrequency: UpdateCheckFrequency {
-        get { UpdateCheckFrequency(rawValue: updateCheckFrequencyRaw) ?? .weekly }
-        set { updateCheckFrequencyRaw = newValue.rawValue }
     }
     
     var appearanceMode: AppearanceMode {
