@@ -31,11 +31,12 @@ struct WidgetCalendarData {
 
 struct WidgetDataHelper {
     
-    static let calendar = Calendar.Based
+    static var calendar: Calendar { Calendar.Based }
     
     static func getCalendarData(for date: Date = Date(), today: Date = Date(), firstDayInWeek: FirstDayInWeek = .sunday) -> WidgetCalendarData {
-        let year = calendar.component(.year, from: date)
-        let month = calendar.component(.month, from: date)
+        let cal = calendar
+        let year = cal.component(.year, from: date)
+        let month = cal.component(.month, from: date)
         
         let firstDayInt: Int = firstDayInWeek == .monday ? 2 : 1
         let basicDays = CalendarGridHelper.generateBasicCalendarData(for: date, firstDayInWeek: firstDayInt, today: today)

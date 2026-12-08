@@ -33,25 +33,29 @@ public class HolidayHelper {
     ///   - date: 公历日期 (Date)
     ///   - lunarMonth: 数值型农历月份 (例如: 1, 8, 12)
     ///   - lunarDay: 数值型农历日期 (例如: 1, 15, 23)
-    ///   - daysInLunarMonth: 当前农历月份的总天数 (用于计算除夕) [新增参数]
+    ///   - daysInLunarMonth: 当前农历月份的总天数 (用于计算除夕)
+    ///   - isLeapMonth: 当前是否为农历闰月（闰月不重复庆祝传统农历节日）
     /// - Returns: 一个包含所有匹配到的节日名称的字符串数组
-    public static func getHolidays(date: Date, lunarMonth: Int, lunarDay: Int, daysInLunarMonth: Int) -> [String] {
+    public static func getHolidays(
+        date: Date,
+        lunarMonth: Int,
+        lunarDay: Int,
+        daysInLunarMonth: Int,
+        isLeapMonth: Bool = false
+    ) -> [String] {
         var foundHolidays: [String] = []
         
         let calendar = Calendar.Based
         
-        let gregorianComponents = calendar.dateComponents([.month, .day], from: date)
-        if let month = gregorianComponents.month, let day = gregorianComponents.day {
+        let components = calendar.dateComponents([.month, .day, .weekday, .weekdayOrdinal], from: date)
+        if let month = components.month, let day = components.day {
             let gregorianKey = "\(formatNumber(month))-\(formatNumber(day))"
             if let holiday = gregorianHolidays[gregorianKey] {
                 foundHolidays.append(holiday)
             }
         }
         
-        let components = calendar.dateComponents([.month, .weekday, .weekdayOrdinal], from: date)
-        
         if let month = components.month, let weekday = components.weekday, let weekdayOrdinal = components.weekdayOrdinal {
-            
             // 母亲节: 5月的第2个周日 (weekday == 1 是周日)
             if month == 5 && weekday == 1 && weekdayOrdinal == 2 {
                 foundHolidays.append("母亲节")
@@ -63,13 +67,15 @@ public class HolidayHelper {
             }
         }
 
-        let lunarKey = "\(formatNumber(lunarMonth))-\(formatNumber(lunarDay))"
-        if let holiday = lunarHolidays[lunarKey] {
-            foundHolidays.append(holiday)
-        }
+        if !isLeapMonth {
+            let lunarKey = "\(formatNumber(lunarMonth))-\(formatNumber(lunarDay))"
+            if let holiday = lunarHolidays[lunarKey] {
+                foundHolidays.append(holiday)
+            }
 
-        if lunarMonth == 12 && lunarDay == daysInLunarMonth {
-            foundHolidays.append("除夕")
+            if lunarMonth == 12 && lunarDay == daysInLunarMonth {
+                foundHolidays.append("除夕")
+            }
         }
         
         return foundHolidays

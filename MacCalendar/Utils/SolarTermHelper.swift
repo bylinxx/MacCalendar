@@ -6,37 +6,27 @@
 //
 
 import Foundation
+import os
 
 struct SolarTermHelper {
     enum SolarTerm: CaseIterable {
-        // 正月
-        case liChun, yuShui
-        // 二月
-        case jingZhe, chunFen
-        // 三月
-        case qingMing, guYu
-        // 四月
-        case liXia, xiaoMan
-        // 五月
-        case mangZhong, xiaZhi
-        // 六月
-        case xiaoShu, daShu
-        // 七月
-        case liQiu, chuShu
-        // 八月
-        case baiLu, qiuFen
-        // 九月
-        case hanLu, shuangJiang
-        // 十月
-        case liDong, xiaoXue
-        // 十一月
-        case daXue, dongZhi
-        // 腊月
         case xiaoHan, daHan
+        case liChun, yuShui
+        case jingZhe, chunFen
+        case qingMing, guYu
+        case liXia, xiaoMan
+        case mangZhong, xiaZhi
+        case xiaoShu, daShu
+        case liQiu, chuShu
+        case baiLu, qiuFen
+        case hanLu, shuangJiang
+        case liDong, xiaoXue
+        case daXue, dongZhi
 
-        /// 节气的中文名称
         var chineseName: String {
             switch self {
+            case .xiaoHan: return "小寒"
+            case .daHan: return "大寒"
             case .liChun: return "立春"
             case .yuShui: return "雨水"
             case .jingZhe: return "惊蛰"
@@ -59,129 +49,197 @@ struct SolarTermHelper {
             case .xiaoXue: return "小雪"
             case .daXue: return "大雪"
             case .dongZhi: return "冬至"
-            case .xiaoHan: return "小寒"
-            case .daHan: return "大寒"
             }
         }
-        
-        /// 节气所在的大致月份
-        var month: Int {
+
+        /// 太阳视黄经目标角度（度）
+        var targetLongitude: Double {
             switch self {
-            case .liChun, .yuShui: return 2
-            case .jingZhe, .chunFen: return 3
-            case .qingMing, .guYu: return 4
-            case .liXia, .xiaoMan: return 5
-            case .mangZhong, .xiaZhi: return 6
-            case .xiaoShu, .daShu: return 7
-            case .liQiu, .chuShu: return 8
-            case .baiLu, .qiuFen: return 9
-            case .hanLu, .shuangJiang: return 10
-            case .liDong, .xiaoXue: return 11
-            case .daXue, .dongZhi: return 12
-            case .xiaoHan, .daHan: return 1
+            case .chunFen: return 0
+            case .qingMing: return 15
+            case .guYu: return 30
+            case .liXia: return 45
+            case .xiaoMan: return 60
+            case .mangZhong: return 75
+            case .xiaZhi: return 90
+            case .xiaoShu: return 105
+            case .daShu: return 120
+            case .liQiu: return 135
+            case .chuShu: return 150
+            case .baiLu: return 165
+            case .qiuFen: return 180
+            case .hanLu: return 195
+            case .shuangJiang: return 210
+            case .liDong: return 225
+            case .xiaoXue: return 240
+            case .daXue: return 255
+            case .dongZhi: return 270
+            case .xiaoHan: return 285
+            case .daHan: return 300
+            case .liChun: return 315
+            case .yuShui: return 330
+            case .jingZhe: return 345
             }
         }
-        
-        /// 节气计算所需的C值（20世纪和21世纪）
-        var cValue: (c20thCentury: Double, c21stCentury: Double) {
+
+        /// 牛顿迭代初始近似月日
+        var approxMonthDay: (month: Int, day: Double) {
             switch self {
-            case .liChun:     return (4.6295, 3.87)
-            case .yuShui:     return (19.4599, 18.73)
-            case .jingZhe:    return (6.3826, 5.63)
-            case .chunFen:    return (21.4155, 20.646)
-            case .qingMing:   return (5.59, 4.81)
-            case .guYu:       return (20.888, 20.1)
-            case .liXia:      return (6.318, 5.52)
-            case .xiaoMan:    return (21.86, 21.04)
-            case .mangZhong:  return (6.5, 5.678)
-            case .xiaZhi:     return (22.2, 21.37)
-            case .xiaoShu:    return (7.928, 7.108)
-            case .daShu:      return (23.65, 22.83)
-            case .liQiu:      return (8.35, 7.5)
-            case .chuShu:     return (23.95, 23.15)
-            case .baiLu:      return (8.44, 7.646)
-            case .qiuFen:     return (23.822, 23.042)
-            case .hanLu:      return (9.098, 8.318)
-            case .shuangJiang:return (24.218, 23.438)
-            case .liDong:     return (8.218, 7.438)
-            case .xiaoXue:    return (23.08, 22.36)
-            case .daXue:      return (7.7, 7.18)
-            case .dongZhi:    return (22.394, 21.94)
-            case .xiaoHan:    return (6.11, 5.4055)
-            case .daHan:      return (20.84, 20.12)
-            }
-        }
-        
-        /// 特殊年份修正规则
-        var specialRule: (years: [Int], description: String)? {
-            switch self {
-            case .dongZhi:
-                return ([2082], "2082年的冬至日期需要加1天")
-            default:
-                return nil
+            case .xiaoHan: return (1, 6)
+            case .daHan: return (1, 20)
+            case .liChun: return (2, 4)
+            case .yuShui: return (2, 19)
+            case .jingZhe: return (3, 6)
+            case .chunFen: return (3, 21)
+            case .qingMing: return (4, 5)
+            case .guYu: return (4, 20)
+            case .liXia: return (5, 6)
+            case .xiaoMan: return (5, 21)
+            case .mangZhong: return (6, 6)
+            case .xiaZhi: return (6, 21)
+            case .xiaoShu: return (7, 7)
+            case .daShu: return (7, 23)
+            case .liQiu: return (8, 8)
+            case .chuShu: return (8, 23)
+            case .baiLu: return (9, 8)
+            case .qiuFen: return (9, 23)
+            case .hanLu: return (10, 8)
+            case .shuangJiang: return (10, 23)
+            case .liDong: return (11, 7)
+            case .xiaoXue: return (11, 22)
+            case .daXue: return (12, 7)
+            case .dongZhi: return (12, 22)
             }
         }
     }
-    private static let termsByMonth: [Int: [SolarTerm]] = {
-        var grouped: [Int: [SolarTerm]] = [:]
-        for term in SolarTerm.allCases {
-            grouped[term.month, default: []].append(term)
-        }
-        return grouped
-    }()
-    
-    /// 获取指定日期的节气名称。
-    ///
-    /// - Parameter date: 需要查询的日期。
-    /// - Returns: 如果该日期是二十四节气之一，则返回其中文名称（例如 "立春"）；否则返回 `nil`。
-    public static func getSolarTerm(for date: Date) -> String? {
-        let calendar = Calendar.Based
-        let components = calendar.dateComponents([.year, .month, .day], from: date)
 
+    private static let yearCache = OSAllocatedUnfairLock(initialState: [Int: [Int: String]]())
+
+    /// 获取指定日期的节气名称（按东八区北京时间计算，覆盖 1900–2100+）。
+    public static func getSolarTerm(for date: Date) -> String? {
+        let components = Calendar.Based.dateComponents([.year, .month, .day], from: date)
         guard let year = components.year, let month = components.month, let day = components.day else {
             return nil
         }
-        
-        guard year >= 1901 && year <= 2100 else {
+        guard (1900...2150).contains(year) else {
             return nil
         }
 
-        let potentialSolarTerms = termsByMonth[month] ?? []
-        
-        for term in potentialSolarTerms {
-            if calculateSolarTermDay(for: term, year: year) == day {
-                return term.chineseName
-            }
-        }
-
-        return nil
+        let yearTable = solarTermsTable(for: year)
+        return yearTable[month * 100 + day]
     }
 
-    /// 根据年份和节气类型计算其所在的日期。
-    /// - Parameters:
-    ///   - term: 节气枚举。
-    ///   - year: 年份。
-    /// - Returns: 该节气在指定年份的具体日期（几号）。
-    private static func calculateSolarTermDay(for term: SolarTerm, year: Int) -> Int {
-        // 公式：[Y*D+C]-L
-        // Y: 年份的后两位
-        // D: 常数 0.2422
-        // C: 20世纪或21世纪的节气常数
-        // L: 闰年修正 [Y/4]
-        
-        let y = Double(year % 100) // 年份后两位
-        let d = 0.2422
-        
-        // 根据年份选择不同的 C 值
-        let c = (year < 2001) ? term.cValue.c20thCentury : term.cValue.c21stCentury
-        
-        let day = Int(y * d + c) - Int(y / 4.0)
-        
-        // 特殊情况修正：某些节气在特定年份需要加1天
-        if let specialRule = term.specialRule, specialRule.years.contains(year) {
-            return day + 1
+    private static func solarTermsTable(for year: Int) -> [Int: String] {
+        if let cached = yearCache.withLock({ $0[year] }) {
+            return cached
         }
-        
-        return day
+
+        var table: [Int: String] = [:]
+        table.reserveCapacity(24)
+        let dtDays = deltaTSeconds(year: Double(year) + 0.5) / 86400.0
+
+        for term in SolarTerm.allCases {
+            let approx = term.approxMonthDay
+            var jde = julianDay(year: year, month: approx.month, day: approx.day)
+            let target = term.targetLongitude
+
+            // 太阳黄经日均变化约 0.9856°/天，牛顿迭代 6 次收敛至 < 0.1 秒
+            for _ in 0..<6 {
+                let current = apparentSolarLongitude(jde: jde)
+                var diff = target - current
+                if diff > 180 { diff -= 360 }
+                if diff < -180 { diff += 360 }
+                let deltaDays = diff / 0.98564736
+                jde += deltaDays
+                if abs(deltaDays) < 1e-6 { break }
+            }
+
+            // TT -> UTC -> 北京时间 (UTC+8)
+            let jdCST = jde - dtDays + 8.0 / 24.0
+            let (m, d) = gregorianMonthDay(fromJulianDay: jdCST)
+            table[m * 100 + d] = term.chineseName
+        }
+
+        let finalTable = table
+        yearCache.withLock { cache in
+            if cache.count > 64 {
+                cache.removeAll()
+            }
+            cache[year] = finalTable
+        }
+        return finalTable
+    }
+
+    /// Meeus 太阳视黄经（度，范围 0..<360）
+    private static func apparentSolarLongitude(jde: Double) -> Double {
+        let t = (jde - 2451545.0) / 36525.0
+        let t2 = t * t
+
+        let l0 = 280.46646 + 36000.76983 * t + 0.0003032 * t2
+        let mDeg = 357.52911 + 35999.05029 * t - 0.0001537 * t2
+        let mRad = mDeg * .pi / 180.0
+
+        let center = (1.914602 - 0.004817 * t - 0.000014 * t2) * sin(mRad)
+            + (0.019993 - 0.000101 * t) * sin(2.0 * mRad)
+            + 0.000289 * sin(3.0 * mRad)
+
+        let trueLongitude = l0 + center
+        let omegaRad = (125.04 - 1934.136 * t) * .pi / 180.0
+        let apparent = trueLongitude - 0.00569 - 0.00478 * sin(omegaRad)
+
+        let normalized = apparent.truncatingRemainder(dividingBy: 360.0)
+        return normalized >= 0 ? normalized : normalized + 360.0
+    }
+
+    /// Espenak & Meeus ΔT 多项式近似（单位：秒）
+    private static func deltaTSeconds(year y: Double) -> Double {
+        if y < 1920 {
+            let t = y - 1900
+            return -2.79 + 1.494119 * t - 0.0598939 * t * t + 0.0061966 * t * t * t - 0.000197 * t * t * t * t
+        } else if y < 1941 {
+            let t = y - 1920
+            return 21.20 + 0.84493 * t - 0.076100 * t * t + 0.0020936 * t * t * t
+        } else if y < 1961 {
+            let t = y - 1950
+            return 29.07 + 0.407 * t - (t * t) / 233.0 + (t * t * t) / 2547.0
+        } else if y < 1986 {
+            let t = y - 1975
+            return 45.45 + 1.067 * t - (t * t) / 260.0 - (t * t * t) / 718.0
+        } else if y < 2005 {
+            let t = y - 2000
+            return 63.86 + 0.3345 * t - 0.060374 * t * t + 0.0017275 * t * t * t
+                + 0.000651814 * t * t * t * t + 0.00002373599 * t * t * t * t * t
+        } else if y < 2050 {
+            let t = y - 2000
+            return 62.92 + 0.32217 * t + 0.005589 * t * t
+        } else {
+            let u = (y - 1820.0) / 100.0
+            return -20.0 + 32.0 * u * u - 0.5628 * (2150.0 - y)
+        }
+    }
+
+    private static func julianDay(year: Int, month: Int, day: Double) -> Double {
+        var y = year
+        var m = month
+        if m <= 2 {
+            y -= 1
+            m += 12
+        }
+        let a = y / 100
+        let b = 2 - a + (a / 4)
+        return floor(365.25 * Double(y + 4716)) + floor(30.6001 * Double(m + 1)) + day + Double(b) - 1524.5
+    }
+
+    private static func gregorianMonthDay(fromJulianDay jd: Double) -> (month: Int, day: Int) {
+        let z = floor(jd + 0.5)
+        let alpha = floor((z - 1867216.25) / 36524.25)
+        let a = z + 1.0 + alpha - floor(alpha / 4.0)
+        let b = a + 1524.0
+        let c = floor((b - 122.1) / 365.25)
+        let d = floor(365.25 * c)
+        let e = floor((b - d) / 30.6001)
+        let day = Int(b - d - floor(30.6001 * e))
+        let month = Int(e < 14.0 ? e - 1.0 : e - 13.0)
+        return (month, day)
     }
 }
