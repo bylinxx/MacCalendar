@@ -15,6 +15,7 @@ enum UpdateStatus {
     case noUpdate
     case downloading
     case downloadComplete
+    case manualInstall
     case error(String)
 }
 
@@ -113,6 +114,7 @@ struct SettingsUpdateView: View {
         case .noUpdate: return "checkmark.circle"
         case .downloading: return "arrow.down.circle"
         case .downloadComplete: return "checkmark.circle"
+        case .manualInstall: return "folder.badge.gearshape"
         case .error: return "xmark.circle"
         }
     }
@@ -124,6 +126,7 @@ struct SettingsUpdateView: View {
         case .noUpdate: return .green
         case .downloading: return .blue
         case .downloadComplete: return .green
+        case .manualInstall: return .orange
         case .error: return .red
         }
     }
@@ -135,6 +138,7 @@ struct SettingsUpdateView: View {
         case .noUpdate: return "已经是最新版本"
         case .downloading: return "正在下载..."
         case .downloadComplete: return "正在安装"
+        case .manualInstall: return "请手动完成安装"
         case .error(let error): return "错误: \(error)"
         }
     }
@@ -146,14 +150,17 @@ struct SettingsUpdateView: View {
         Task {
             await updateManager.checkForUpdates()
             
-            await MainActor.run {
-                if updateManager.updateAvailable {
+            if updateManager.updateAvailable {
+                if updateManager.downloadURL != nil {
                     downloadAndInstallUpdate()
-                } else if let error = updateManager.downloadError {
-                    updateStatus = .error(error)
                 } else {
-                    updateStatus = .noUpdate
+                    let ver = updateManager.latestVersion ?? ""
+                    updateStatus = .error("发现新版本 \(ver)，但安装包尚未就绪，请稍后再试")
                 }
+            } else if let error = updateManager.downloadError {
+                updateStatus = .error(error)
+            } else {
+                updateStatus = .noUpdate
             }
         }
     }
@@ -163,31 +170,33 @@ struct SettingsUpdateView: View {
         statusMessage = "请稍候，正在下载更新包..."
         
         updateManager.downloadUpdate { dmgURL, error in
-            DispatchQueue.main.async {
-                if let dmgURL = dmgURL {
-                    self.updateStatus = .downloadComplete
-                    self.statusMessage = "正在安装更新，应用将自动重启..."
-                    
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        self.installUpdate(from: dmgURL)
-                    }
-                } else if let error = error {
-                    self.updateStatus = .error(error.localizedDescription)
+            if let dmgURL = dmgURL {
+                self.updateStatus = .downloadComplete
+                self.statusMessage = "正在准备安装更新..."
+                
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    self.installUpdate(from: dmgURL)
                 }
+            } else if let error = error {
+                self.updateStatus = .error(error.localizedDescription)
             }
         }
     }
     
     private func installUpdate(from dmgURL: URL) {
-        updateManager.installUpdate(from: dmgURL) { success, errorMessage in
-            DispatchQueue.main.async {
-                if success {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                        NSApplication.shared.terminate(nil)
-                    }
-                } else {
-                    self.updateStatus = .error(errorMessage ?? "挂载失败")
+        updateManager.installUpdate(from: dmgURL) { outcome in
+            switch outcome {
+            case .willRestart(let message):
+                self.updateStatus = .downloadComplete
+                self.statusMessage = message
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    NSApplication.shared.terminate(nil)
                 }
+            case .manualRequired(let message):
+                self.updateStatus = .manualInstall
+                self.statusMessage = message
+            case .failed(let errorMessage):
+                self.updateStatus = .error(errorMessage)
             }
         }
     }
