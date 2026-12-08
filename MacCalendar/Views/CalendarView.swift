@@ -8,7 +8,8 @@
 import SwiftUI
 
 struct CalendarView: View {
-    @StateObject var calendarManager:CalendarManager
+    @ObservedObject var calendarManager: CalendarManager
+    @AppStorage("showWeekNumber", store: SettingsManager.sharedDefaults) private var showWeekNumber = false
         
     @FocusState private var focusedField: DateField?
 
@@ -18,13 +19,13 @@ struct CalendarView: View {
     }
     
     var columns: [GridItem] {
-        if SettingsManager.showWeekNumber {
+        if showWeekNumber {
             // 周数列固定窄宽，避免打开周数后日期列被拉宽
             return [GridItem(.fixed(26), spacing: 0)] + Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
         }
         return Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
     }
-    let calendar = Calendar.Based
+    private var calendar: Calendar { Calendar.Based }
 
     var body: some View {
         VStack(spacing:0) {
@@ -62,7 +63,7 @@ struct CalendarView: View {
             
             HStack(spacing: 0) {
                 // 周数列占位，与网格首列同宽
-                if SettingsManager.showWeekNumber {
+                if showWeekNumber {
                     Color.clear
                         .frame(width: 26)
                 }
@@ -77,7 +78,7 @@ struct CalendarView: View {
             }
             
             LazyVGrid(columns: columns, spacing: 0) {
-                ForEach(calendarManager.calendarDays, id: \.self) { day in
+                ForEach(calendarManager.calendarDays) { day in
                     if day.is_weekNumber == true {
                         Text("\(day.weekNumber ?? 0)")
                             .font(.system(size: 12))
@@ -174,42 +175,33 @@ struct EditableDateComponent: View {
     }
     
     private func startEditing() {
-        let value = Calendar.current.component(component, from: date)
+        let value = Calendar.Based.component(component, from: date)
         temporaryText = String(value)
         isEditing = true
-        focusState = equals
+        DispatchQueue.main.async {
+            focusState = equals
+        }
     }
     
     private func commitChange() {
-        let cleanText = temporaryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isEditing else { return }
+        isEditing = false
         
-        guard let newValue = Int(cleanText) else {
-            isEditing = false
-            return
-        }
-
-        if component == .month {
-            if !(1...12).contains(newValue) {
-                isEditing = false
-                return
-            }
-        }
-
-        var components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let cleanText = temporaryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let newValue = Int(cleanText) else { return }
+        
+        let cal = Calendar.Based
+        var targetYear = cal.component(.year, from: date)
+        var targetMonth = cal.component(.month, from: date)
         
         if component == .year {
-            components.year = newValue
+            guard (1900...2100).contains(newValue) else { return }
+            targetYear = newValue
         } else if component == .month {
-            components.month = newValue
+            guard (1...12).contains(newValue) else { return }
+            targetMonth = newValue
         }
         
-        if let newDate = Calendar.current.date(from: components) {
-            let year = Calendar.current.component(.year, from: newDate)
-            let month = Calendar.current.component(.month, from: newDate)
-            
-            calendarManager.goToCustomizeMonth(year: year, month: month)
-        }
-        
-        isEditing = false
+        calendarManager.goToCustomizeMonth(year: targetYear, month: targetMonth)
     }
 }

@@ -15,7 +15,7 @@ struct ContentHeightPreferenceKey: PreferenceKey {
 }
 
 struct EventListView: View {
-    @StateObject var calendarManager: CalendarManager
+    @ObservedObject var calendarManager: CalendarManager
 
     @State private var contentHeight: CGFloat = 0
     

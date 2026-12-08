@@ -26,6 +26,8 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
     private var isPopoverAnimating = false
     
     private var appearanceObserver: NSObjectProtocol?
+    private var closeEventEditObserver: NSObjectProtocol?
+    private var keyDownMonitor: Any?
     private var syncWorkItem: DispatchWorkItem?
     private var lastRenderedStatus: StatusDisplayItem?
     private static var statusImageCache: [String: NSImage] = [:]
@@ -52,8 +54,9 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
             renderStatus(calendarIcon.currentStatus, on: button)
         }
         
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.modifierFlags.contains(.command) && event.characters == "," {
+        keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == .command && event.charactersIgnoringModifiers == "," {
                 self?.showSettingsWindow()
                 return nil
             }
@@ -75,13 +78,13 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         popover.behavior = .transient
         
         let contentView = ContentView(calendarManager: self.calendarManager)
-            .onPreferenceChange(SizeKey.self){ size in
-                guard size != .zero else { return }
+            .onPreferenceChange(SizeKey.self) { [weak self] size in
+                guard let self, size != .zero else { return }
                 
                 self.resizeWorkItem?.cancel()
                 
-                let workItem = DispatchWorkItem{
-                    guard self.popover.isShown else { return }
+                let workItem = DispatchWorkItem { [weak self] in
+                    guard let self, self.popover.isShown else { return }
                     self.popover.contentSize = size
                 }
                 
@@ -94,7 +97,7 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         
         updateAppearance()
         
-        // 监听设置变化，更新外观并刷新小组件
+        // 监听设置变化，更新外观并在共享配置真正变更时刷新小组件
         appearanceObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: nil,
@@ -103,8 +106,9 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
             self?.updateAppearance()
             self?.syncWorkItem?.cancel()
             let workItem = DispatchWorkItem {
-                SettingsManager.syncAllToSharedFile()
-                WidgetCenter.shared.reloadAllTimelines()
+                if SettingsManager.syncAllToSharedFile() {
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
             }
             self?.syncWorkItem = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: workItem)
@@ -112,12 +116,27 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         
         NotificationCenter.default.addObserver(self, selector: #selector(closePopover), name: NSApplication.didResignActiveNotification, object: nil)
         
-        NotificationCenter.default.addObserver(
+        closeEventEditObserver = NotificationCenter.default.addObserver(
             forName: .closeEventEditWindow,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             self?.eventEditWindow?.close()
+        }
+    }
+    
+    func applicationWillTerminate(_ notification: Notification) {
+        if let monitor = keyDownMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyDownMonitor = nil
+        }
+        if let observer = appearanceObserver {
+            NotificationCenter.default.removeObserver(observer)
+            appearanceObserver = nil
+        }
+        if let observer = closeEventEditObserver {
+            NotificationCenter.default.removeObserver(observer)
+            closeEventEditObserver = nil
         }
     }
     
@@ -150,13 +169,9 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
             self.statusItem.length = doubleLineView.frame.width
             
             let centerY = (button.bounds.height - doubleLineView.frame.height) / 2
-            doubleLineView.frame.origin = NSPoint(
-                x: (button.bounds.width - doubleLineView.frame.width) / 2,
-                y: centerY
-            )
+            doubleLineView.frame.origin = NSPoint(x: 0, y: centerY)
             
             button.addSubview(doubleLineView)
-            button.sizeToFit()
             return
         }
         
@@ -224,6 +239,7 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
             let menu = NSMenu()
             let settingsItem = NSMenuItem(title: "偏好设置...", action: #selector(showSettingsWindow), keyEquivalent: ",")
             settingsItem.image = NSImage(systemSymbolName: "gear", accessibilityDescription: nil)
+            settingsItem.target = self
             menu.addItem(settingsItem)
             menu.addItem(NSMenuItem.separator())
             let openCalendarItem = NSMenuItem(title: "系统日历", action: #selector(openSystemCalendar(_:)), keyEquivalent: "o")
@@ -287,6 +303,7 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
                 backing: .buffered,
                 defer: false
             )
+            window.delegate = self
             window.title = "偏好设置"
             window.center()
             window.isReleasedWhenClosed = false
@@ -301,32 +318,33 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
     }
     
     func openEventEditWindow(event: CalendarEvent) {
+        let contentView = EventEditView(event: event).environmentObject(calendarManager)
+        
         if let existingWindow = eventEditWindow, existingWindow.isVisible {
+            existingWindow.contentView = NSHostingView(rootView: contentView)
+            updateAppearance()
             existingWindow.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
         
-        let contentView = EventEditView(event: event).environmentObject(calendarManager)
-        
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 395),
+            styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
         
         window.delegate = self
         window.title = "编辑日程"
-        window.center()
         window.isReleasedWhenClosed = false
-        
         window.contentView = NSHostingView(rootView: contentView)
-        window.makeKeyAndOrderFront(nil)
-        
-        NSApp.activate(ignoringOtherApps: true)
+        window.center()
         
         self.eventEditWindow = window
+        updateAppearance()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
     
     func windowWillClose(_ notification: Notification) {
@@ -349,36 +367,29 @@ class DoubleLineStatusView: NSView {
         
         wantsLayer = true
         
-        // 上行标签
-        let topLabel = NSTextField()
-        topLabel.stringValue = topText
-        topLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        topLabel.textColor = NSColor.controlTextColor
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        
+        let topLabel = NSTextField(labelWithString: topText)
+        topLabel.font = font
+        topLabel.textColor = NSColor.labelColor
         topLabel.alignment = .center
-        topLabel.isBordered = false
-        topLabel.drawsBackground = false
         topLabel.sizeToFit()
         
-        // 下行标签
-        let bottomLabel = NSTextField()
-        bottomLabel.stringValue = bottomText
-        bottomLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        bottomLabel.textColor = NSColor.controlTextColor
+        let bottomLabel = NSTextField(labelWithString: bottomText)
+        bottomLabel.font = font
+        bottomLabel.textColor = NSColor.labelColor
         bottomLabel.alignment = .center
-        bottomLabel.isBordered = false
-        bottomLabel.drawsBackground = false
         bottomLabel.sizeToFit()
         
-        // 计算尺寸（紧凑布局，根据内容动态调整）
+        let overlap: CGFloat = 2
         let width = max(topLabel.frame.width, bottomLabel.frame.width)
-        let height = topLabel.frame.height + bottomLabel.frame.height
+        let height = max(1, topLabel.frame.height + bottomLabel.frame.height - overlap)
         
         self.frame = NSRect(x: 0, y: 0, width: width, height: height)
         
-        // 布局标签（两行紧密排列，无间距）
         topLabel.frame = NSRect(
             x: (width - topLabel.frame.width) / 2,
-            y: bottomLabel.frame.height - 2,  // 让上行底部稍微覆盖下行顶部
+            y: bottomLabel.frame.height - overlap,
             width: topLabel.frame.width,
             height: topLabel.frame.height
         )

@@ -14,34 +14,36 @@ struct EventListItemView: View {
     
     var body: some View {
         HStack {
-            VStack(spacing:2){
-                if event.isAllDay{
+            VStack(spacing: 2) {
+                if event.isAllDay {
                     Text("全天")
-                }
-                else{
-                    Text(event.startDate, style: .time)
+                } else {
+                    Text(DateHelper.formatDate(date: event.startDate, format: "HH:mm"))
                     Divider()
-                        .frame(width:30)
-                    Text(event.endDate, style: .time)
+                        .frame(width: 34)
+                    Text(DateHelper.formatDate(date: event.endDate, format: "HH:mm"))
                 }
             }
             .font(.system(size: 10))
-            .frame(width:30)
+            .frame(width: 34)
             
-            HStack(spacing:0){
+            HStack(spacing: 0) {
                 Rectangle()
                     .cornerRadius(3)
                     .frame(width: 3)
                     .foregroundStyle(event.color.color.opacity(0.5))
-                VStack{
+                VStack(alignment: .leading, spacing: 2) {
                     Text(event.title)
                         .font(.system(size: 12))
-                        .frame(maxWidth:.infinity,alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .lineLimit(1)
-                    Text(event.notes ?? "")
-                        .font(.caption2)
-                        .frame(maxWidth:.infinity,alignment: .leading)
-                        .lineLimit(1)
+                    if let notes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                        Text(notes)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth:.infinity,alignment: .leading)
                 .padding(.init(top: 5, leading: 5, bottom: 5, trailing: 5))

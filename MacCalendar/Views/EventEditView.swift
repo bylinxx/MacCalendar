@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AppKit
 
 extension Notification.Name {
     static let closeEventEditWindow = Notification.Name("closeEventEditWindow")
@@ -13,11 +14,11 @@ extension Notification.Name {
 
 struct EventEditView: View {
     @EnvironmentObject var calendarManager: CalendarManager
-    @AppStorage("appearanceMode", store: SettingsManager.sharedDefaults) private var appearanceMode: AppearanceMode = SettingsManager.appearanceMode
     
     let event: CalendarEvent
     
     @State private var editedEvent: CalendarEvent
+    @State private var urlText: String
     @State private var alertInfo: AlertInfo?
     @State private var showingResetConfirmation = false
     
@@ -32,6 +33,11 @@ struct EventEditView: View {
     init(event: CalendarEvent) {
         self.event = event
         self._editedEvent = State(initialValue: event)
+        self._urlText = State(initialValue: event.url?.absoluteString ?? "")
+    }
+    
+    private var isReadOnly: Bool {
+        editedEvent.allowsModify == false
     }
     
     private func bindingFor(optionalString: Binding<String?>) -> Binding<String> {
@@ -41,17 +47,10 @@ struct EventEditView: View {
         )
     }
     
-    private func bindingFor(optionalURL: Binding<URL?>) -> Binding<String> {
-        return Binding<String>(
-            get: { optionalURL.wrappedValue?.absoluteString ?? "" },
-            set: { optionalURL.wrappedValue = URL(string: $0) }
-        )
-    }
-    
     var body: some View {
         let manager = calendarManager
         return VStack(spacing: 0) {
-            if editedEvent.allowsModify == false {
+            if isReadOnly {
                 HStack(spacing: 6) {
                     Image(systemName: "lock.fill")
                     Text("此日程来自只读日历，不能修改")
@@ -111,7 +110,7 @@ struct EventEditView: View {
                 formDivider()
                 
                 formRow(icon: "link") {
-                    TextField("URL", text: bindingFor(optionalURL: $editedEvent.url))
+                    TextField("URL", text: $urlText)
                         .textFieldStyle(.plain)
                 }
                 
@@ -125,6 +124,7 @@ struct EventEditView: View {
                         .frame(height: 86, alignment: .topLeading)
                 }
             }
+            .disabled(isReadOnly)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(Self.cardBackground)
@@ -134,15 +134,16 @@ struct EventEditView: View {
             Spacer(minLength: 16)
             
             HStack(spacing: 12) {
-                Button("重置"){
+                Button("重置") {
                     showingResetConfirmation = true
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.gray)
                 .cornerRadius(10)
+                .disabled(isReadOnly)
                 
                 Button("保存") {
-                    if editedEvent.allowsModify == false {
+                    if isReadOnly {
                         self.alertInfo = AlertInfo(
                             title: "无法保存",
                             message: "此日程来自只读日历，不能修改。",
@@ -150,6 +151,33 @@ struct EventEditView: View {
                         )
                         return
                     }
+                    
+                    let trimmedTitle = editedEvent.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmedTitle.isEmpty else {
+                        self.alertInfo = AlertInfo(
+                            title: "无法保存",
+                            message: "日程标题不能为空。",
+                            onDismiss: nil
+                        )
+                        return
+                    }
+                    
+                    let trimmedURL = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmedURL.isEmpty {
+                        editedEvent.url = nil
+                    } else if let parsedURL = URL(string: trimmedURL) {
+                        editedEvent.url = UrlHelper.normalizeURL(from: parsedURL)
+                    } else {
+                        self.alertInfo = AlertInfo(
+                            title: "无法保存",
+                            message: "请输入有效的 URL 地址。",
+                            onDismiss: nil
+                        )
+                        return
+                    }
+                    
+                    editedEvent.title = trimmedTitle
+                    
                     Task {
                         do {
                             try await manager.updateEvent(event: editedEvent)
@@ -160,7 +188,6 @@ struct EventEditView: View {
                                     NotificationCenter.default.post(name: .closeEventEditWindow, object: nil)
                                 }
                             )
-                            
                         } catch {
                             self.alertInfo = AlertInfo(
                                 title: "保存失败",
@@ -174,6 +201,7 @@ struct EventEditView: View {
                 .tint(.red)
                 .cornerRadius(10)
                 .keyboardShortcut(.defaultAction)
+                .disabled(isReadOnly)
             }
             .padding(.horizontal)
             .padding(.bottom)
@@ -183,6 +211,7 @@ struct EventEditView: View {
         .alert("放弃修改", isPresented: $showingResetConfirmation) {
             Button("放弃", role: .destructive) {
                 editedEvent = event
+                urlText = event.url?.absoluteString ?? ""
             }
             Button("取消", role: .cancel) { }
         } message: {

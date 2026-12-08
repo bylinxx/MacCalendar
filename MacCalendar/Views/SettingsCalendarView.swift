@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AppKit
 import EventKit
 
 struct SettingsCalendarView: View {
@@ -22,14 +23,16 @@ struct SettingsCalendarView: View {
                         Image(systemName: "lock")
                             .font(.system(size: 32))
                             .foregroundColor(.secondary)
-                        Text("日历访问权限被拒绝")
+                        Text("缺少完整日历访问权限")
                             .font(.headline)
-                        Text("请在系统设置中允许此应用访问您的日历")
+                        Text("请在系统设置中允许此应用完全访问您的日历")
                             .font(.body)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
                         Button(action: {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                                NSWorkspace.shared.open(url)
+                            }
                         }) {
                             Text("前往系统设置")
                         }
@@ -53,6 +56,7 @@ struct SettingsCalendarView: View {
                             Task {
                                 await manager.requestAccessIfNeeded()
                                 await manager.loadCalendarInfo()
+                                manager.refreshEvents()
                                 updateAccessStatus()
                                 // accessory App 不会在系统弹窗关闭后自动拿回焦点
                                 NSApp.activate(ignoringOtherApps: true)
@@ -74,9 +78,9 @@ struct SettingsCalendarView: View {
                         Image(systemName: "calendar.badge.exclamationmark")
                             .font(.system(size: 32))
                             .foregroundColor(.secondary)
-                        Text("未添加日历或权限不足")
+                        Text("未找到可用日历")
                             .font(.headline)
-                        Text("可能是未创建日历或未授权完全的日历访问权限")
+                        Text("请先在系统日历中添加日历账户")
                             .font(.body)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -97,9 +101,7 @@ struct SettingsCalendarView: View {
                             Toggle("", isOn: Binding(
                                 get: { calendar.isSelected },
                                 set: { isOn in
-                                    if let index = calendarManager.calendarInfos.firstIndex(where: { $0.id == calendar.id }) {
-                                        calendarManager.calendarInfos[index].isSelected = isOn
-                                    }
+                                    calendarManager.setCalendarSelected(id: calendar.id, isSelected: isOn)
                                 }
                             ))
                             .toggleStyle(.switch)
@@ -112,13 +114,29 @@ struct SettingsCalendarView: View {
         .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            calendarManager.syncAuthorizationStatus()
-            updateAccessStatus()
+            refreshAccessAndCalendars()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshAccessAndCalendars()
+        }
+    }
+    
+    private func refreshAccessAndCalendars() {
+        let previousStatus = calendarManager.authorizationStatus
+        calendarManager.syncAuthorizationStatus()
+        updateAccessStatus()
+        if calendarManager.authorizationStatus == .fullAccess,
+           previousStatus != .fullAccess || calendarManager.calendarInfos.isEmpty {
+            Task {
+                await calendarManager.loadCalendarInfo()
+                calendarManager.refreshEvents()
+            }
         }
     }
     
     private func updateAccessStatus() {
-        isAccessDenied = calendarManager.authorizationStatus == .denied
-        isAccessNotDetermined = calendarManager.authorizationStatus == .notDetermined
+        let status = calendarManager.authorizationStatus
+        isAccessNotDetermined = status == .notDetermined
+        isAccessDenied = status != .fullAccess && status != .notDetermined
     }
 }

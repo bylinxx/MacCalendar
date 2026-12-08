@@ -8,17 +8,17 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject var calendarManager: CalendarManager
-    @AppStorage("appearanceMode", store: SettingsManager.sharedDefaults) private var appearanceMode: AppearanceMode = SettingsManager.appearanceMode
+    @ObservedObject var calendarManager: CalendarManager
+    @AppStorage("showWeekNumber", store: SettingsManager.sharedDefaults) private var showWeekNumber = false
     
     var body: some View {
-        VStack(spacing:0) {
+        VStack(spacing: 0) {
             CalendarView(calendarManager: calendarManager)
             Divider()
-                .padding([.top,.bottom],10)
+                .padding([.top, .bottom], 10)
             EventListView(calendarManager: calendarManager)
         }
-        .frame(width: SettingsManager.showWeekNumber ? 332 : 310)
+        .frame(width: showWeekNumber ? 332 : 310)
         .padding()
         .fixedSize()
         // popover 内的 EventDetailView 依赖环境注入；不注入则首次访问即 fatal
