@@ -169,18 +169,18 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         }
         
         if status.isDoubleLine {
-            let doubleLineView = DoubleLineStatusView(topText: status.doubleLineTopText, bottomText: status.doubleLineBottomText)
-            
             button.image = nil
             button.title = ""
             button.attributedTitle = NSAttributedString(string: "")
-            
-            self.statusItem.length = doubleLineView.frame.width
-            
-            let centerY = (button.bounds.height - doubleLineView.frame.height) / 2
-            doubleLineView.frame.origin = NSPoint(x: 0, y: centerY)
-            
-            button.addSubview(doubleLineView)
+            // 预渲染成模板图片：系统会对状态项反复拍快照（replicant），
+            // 叠 NSTextField 每次都触发完整文字排版，用缓存图片后快照只拷贝位图
+            if let img = makeDoubleLineImage(top: status.doubleLineTopText, bottom: status.doubleLineBottomText) {
+                button.image = img
+                button.imagePosition = .imageOnly
+                self.statusItem.length = img.size.width
+            } else {
+                self.statusItem.length = NSStatusItem.variableLength
+            }
             return
         }
         
@@ -215,6 +215,35 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         button.sizeToFit()
     }
     
+    private func makeDoubleLineImage(top: String, bottom: String) -> NSImage? {
+        let cacheKey = "dl|\(top)|\(bottom)"
+        if let cached = Self.statusImageCache[cacheKey] {
+            return cached
+        }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black
+        ]
+        let topStr = NSAttributedString(string: top, attributes: attrs)
+        let bottomStr = NSAttributedString(string: bottom, attributes: attrs)
+        let topSize = topStr.size()
+        let bottomSize = bottomStr.size()
+        let overlap: CGFloat = 2
+        let width = ceil(max(topSize.width, bottomSize.width))
+        let height = ceil(max(1, topSize.height + bottomSize.height - overlap))
+        guard width > 0, height > 0 else { return nil }
+
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: true) { _ in
+            topStr.draw(at: NSPoint(x: (width - topSize.width) / 2, y: 0))
+            bottomStr.draw(at: NSPoint(x: (width - bottomSize.width) / 2, y: topSize.height - overlap))
+            return true
+        }
+        image.isTemplate = true
+        Self.statusImageCache[cacheKey] = image
+        return image
+    }
+
     private func createStatusImage(symbolName: String, pointSize: CGFloat) -> NSImage? {
         let cacheKey = "\(symbolName)-\(pointSize)"
         if let cached = Self.statusImageCache[cacheKey] {
