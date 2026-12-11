@@ -220,6 +220,10 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         if let cached = Self.statusImageCache[cacheKey] {
             return cached
         }
+        // 含秒的格式每秒产生新键，给缓存设上限，超过后整体清空，避免无限增长
+        if Self.statusImageCache.count >= 128 {
+            Self.statusImageCache.removeAll(keepingCapacity: true)
+        }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
