@@ -29,6 +29,7 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
     private var closeEventEditObserver: NSObjectProtocol?
     private var keyDownMonitor: Any?
     private var syncWorkItem: DispatchWorkItem?
+    private var appearanceDebounceWorkItem: DispatchWorkItem?
     private var lastRenderedStatus: StatusDisplayItem?
     private static var statusImageCache: [String: NSImage] = [:]
     
@@ -98,20 +99,28 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         updateAppearance()
         
         // 监听设置变化，更新外观并在共享配置真正变更时刷新小组件
+        // 防抖：UserDefaults 在高频写入场景会连续发出通知，0.5 秒内只处理一次，避免级联重绘
         appearanceObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.updateAppearance()
-            self?.syncWorkItem?.cancel()
-            let workItem = DispatchWorkItem {
-                if SettingsManager.syncAllToSharedFile() {
-                    WidgetCenter.shared.reloadAllTimelines()
+            guard let self = self else { return }
+            self.appearanceDebounceWorkItem?.cancel()
+            let workItem = DispatchWorkItem { [weak self] in
+                guard let self = self else { return }
+                self.updateAppearance()
+                self.syncWorkItem?.cancel()
+                let syncItem = DispatchWorkItem {
+                    if SettingsManager.syncAllToSharedFile() {
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
                 }
+                self.syncWorkItem = syncItem
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: syncItem)
             }
-            self?.syncWorkItem = workItem
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: workItem)
+            self.appearanceDebounceWorkItem = workItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: workItem)
         }
         
         NotificationCenter.default.addObserver(self, selector: #selector(closePopover), name: NSApplication.didResignActiveNotification, object: nil)

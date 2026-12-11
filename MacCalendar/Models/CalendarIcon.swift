@@ -24,13 +24,19 @@ class CalendarIcon: ObservableObject {
     private let dateFormatter = DateFormatter()
     private let customFormatDateFormatter = DateFormatter()
     private var cancellables = Set<AnyCancellable>()
+    private var lastSettingsRefresh = Date.distantPast
     
     init() {
         NotificationCenter.default
             .publisher(for: UserDefaults.didChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.refreshTimer()
+                // 防抖：设置通知可能连续到达，0.5 秒内只重建一次状态项
+                guard let self = self else { return }
+                let now = Date()
+                guard now.timeIntervalSince(self.lastSettingsRefresh) > 0.5 else { return }
+                self.lastSettingsRefresh = now
+                self.refreshTimer()
             }
             .store(in: &cancellables)
         
