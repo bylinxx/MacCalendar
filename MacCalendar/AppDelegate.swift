@@ -31,6 +31,7 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
     private var syncWorkItem: DispatchWorkItem?
     private var lastRenderedStatus: StatusDisplayItem?
     private static var statusImageCache: [String: NSImage] = [:]
+    private static var doubleLineImageCache: [String: NSImage] = [:]
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -153,25 +154,17 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         }
         lastRenderedStatus = status
         
-        button.subviews.forEach { subview in
-            if subview is DoubleLineStatusView {
-                subview.removeFromSuperview()
-            }
-        }
-        
         if status.isDoubleLine {
-            let doubleLineView = DoubleLineStatusView(topText: status.doubleLineTopText, bottomText: status.doubleLineBottomText)
-            
-            button.image = nil
             button.title = ""
             button.attributedTitle = NSAttributedString(string: "")
-            
-            self.statusItem.length = doubleLineView.frame.width
-            
-            let centerY = (button.bounds.height - doubleLineView.frame.height) / 2
-            doubleLineView.frame.origin = NSPoint(x: 0, y: centerY)
-            
-            button.addSubview(doubleLineView)
+            if let image = makeDoubleLineImage(top: status.doubleLineTopText, bottom: status.doubleLineBottomText) {
+                button.image = image
+                button.imagePosition = .imageOnly
+                self.statusItem.length = image.size.width
+            } else {
+                button.image = nil
+                self.statusItem.length = NSStatusItem.variableLength
+            }
             return
         }
         
@@ -204,6 +197,39 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
         }
         
         button.sizeToFit()
+    }
+    
+    private func makeDoubleLineImage(top: String, bottom: String) -> NSImage? {
+        let cacheKey = "\(top)|\(bottom)"
+        if let cached = Self.doubleLineImageCache[cacheKey] {
+            return cached
+        }
+        if Self.doubleLineImageCache.count >= 128 {
+            Self.doubleLineImageCache.removeAll(keepingCapacity: true)
+        }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black
+        ]
+        let topString = NSAttributedString(string: top, attributes: attrs)
+        let bottomString = NSAttributedString(string: bottom, attributes: attrs)
+        let topSize = topString.size()
+        let bottomSize = bottomString.size()
+        let overlap: CGFloat = 2
+        let width = ceil(max(topSize.width, bottomSize.width))
+        let height = ceil(max(1, topSize.height + bottomSize.height - overlap))
+        guard width > 0, height > 0 else { return nil }
+        
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: true) { _ in
+            topString.draw(at: NSPoint(x: (width - topSize.width) / 2, y: 0))
+            bottomString.draw(at: NSPoint(x: (width - bottomSize.width) / 2, y: topSize.height - overlap))
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "\(top) \(bottom)"
+        Self.doubleLineImageCache[cacheKey] = image
+        return image
     }
     
     private func createStatusImage(symbolName: String, pointSize: CGFloat) -> NSImage? {
@@ -356,61 +382,5 @@ class AppDelegate: NSObject,NSApplicationDelegate, NSWindowDelegate {
                 eventEditWindow = nil
             }
         }
-    }
-}
-
-// 双行显示的自定义状态栏视图
-class DoubleLineStatusView: NSView {
-    
-    init(topText: String, bottomText: String) {
-        super.init(frame: .zero)
-        
-        wantsLayer = true
-        
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        
-        let topLabel = NSTextField(labelWithString: topText)
-        topLabel.font = font
-        topLabel.textColor = NSColor.labelColor
-        topLabel.alignment = .center
-        topLabel.sizeToFit()
-        
-        let bottomLabel = NSTextField(labelWithString: bottomText)
-        bottomLabel.font = font
-        bottomLabel.textColor = NSColor.labelColor
-        bottomLabel.alignment = .center
-        bottomLabel.sizeToFit()
-        
-        let overlap: CGFloat = 2
-        let width = max(topLabel.frame.width, bottomLabel.frame.width)
-        let height = max(1, topLabel.frame.height + bottomLabel.frame.height - overlap)
-        
-        self.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        
-        topLabel.frame = NSRect(
-            x: (width - topLabel.frame.width) / 2,
-            y: bottomLabel.frame.height - overlap,
-            width: topLabel.frame.width,
-            height: topLabel.frame.height
-        )
-        
-        bottomLabel.frame = NSRect(
-            x: (width - bottomLabel.frame.width) / 2,
-            y: 0,
-            width: bottomLabel.frame.width,
-            height: bottomLabel.frame.height
-        )
-        
-        addSubview(topLabel)
-        addSubview(bottomLabel)
-    }
-    
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-    
-    // 让鼠标事件传递给父视图（按钮）
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        return nil
     }
 }
